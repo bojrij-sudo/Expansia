@@ -4,13 +4,12 @@
   <meta charset="UTF-8">
   <title>Космический симулятор: Освоение космоса</title>
   <style>
-    html, body { margin: 0; height: 100%; background: #050510; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    html, body { margin: 0; height: 100%; background: #050510; overflow: hidden; font-family: 'Segoe UI', Tahoma, Verdana, sans-serif; }
     canvas { display: block; }
     #ui {
       position: fixed; top: 15px; left: 15px; z-index: 10;
-      color: #fff; background: rgba(0, 0, 0, 0.7); padding: 15px; border-radius: 8px;
-      backdrop-filter: blur(5px); border: 1px solid #444;
-      pointer-events: none; user-select: none;
+      color: #fff; background: rgba(0,0,0,.7); padding: 15px; border-radius: 8px;
+      backdrop-filter: blur(5px); border: 1px solid #444; user-select: none;
     }
     .ui-row { margin-bottom: 6px; }
     .stat { font-size: 14px; color: #ccc; margin-right: 20px; }
@@ -18,16 +17,20 @@
     button, select {
       background: #1f2937; color: #fff; border: 1px solid #666;
       border-radius: 4px; padding: 5px 12px; cursor: pointer;
-      font-size: 13px; pointer-events: auto; margin-right: 8px;
+      font-size: 13px; margin-right: 8px;
     }
     button:hover { background: #334155; }
-    button.active { background: #db2777; border-color: #db2777; }
-    #hint { font-size: 11px; color: #888; margin-top: 12px; line-height: 1.3; }
+    #msg {
+      position: fixed; top: 40%; left: 50%; transform: translate(-50%,-50%);
+      color: #fff; font-size: 26px; font-weight: bold; z-index: 20;
+      text-shadow: 0 0 10px #000; display: none; text-align: center;
+    }
+    #hint { font-size: 11px; color: #888; margin-top: 12px; line-height: 1.4; }
   </style>
 </head>
 <body>
   <canvas id="c"></canvas>
-  
+
   <div id="ui">
     <div class="ui-row">
       <span class="stat">Топливо: <span id="fuelVal" class="active-stat">100%</span></span>
@@ -35,42 +38,53 @@
       <span class="stat">Высота: <span id="altVal" class="active-stat">0 км</span></span>
     </div>
     <div class="ui-row">
-      <button id="btnRestart">🔄 Перезапуск миссии</button>
+      <button id="btnRestart">🔄 Перезапуск</button>
+      <button id="btnFollow">🎥 Камера: корабль</button>
+      <button id="btnPause">⏸ Пауза</button>
       <select id="engineSel">
-        <option value="chemical">Химический (большая тяга)</option>
+        <option value="chemical">Химический (мощный)</option>
         <option value="ion">Ионный (экономичный)</option>
       </select>
     </div>
     <div id="hint">
-      W/S — тяга вверх/вниз. A/D — поворот. Пробел — импульс (маневр).<br>
-      ЛКМ — создать небесное тело. ПКМ — удалить тело.<br>
-      Колесо мыши — зум. Drag (ЛКМ) — сдвиг камеры.
+      W — тяга вперёд, S — торможение, A/D — поворот, Пробел — импульс-рывок<br>
+      ЛКМ — создать тело, ПКМ — удалить тело, СКМ — сдвиг камеры, колесо — зум
     </div>
   </div>
+
+  <div id="msg"></div>
 
 <script>
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
 
-// --- Константы и настройки ---
-const G = 1.0; // Гравитационная постоянная (упрощённая)
-const DT = 1 / 60; // Шаг времени (кадр)
-const SCALE = 1; // Масштаб пикселей на условную единицу
+function resize() { canvas.width = innerWidth; canvas.height = innerHeight; }
+resize();
+addEventListener('resize', resize);
 
-// Глобальные переменные
-let bodies = []; // Небесные тела (планеты, звёзды)
-let ships = []; // Корабли
-let particles = []; // Частицы (след, обломки)
+// --- Константы ---
+const G = 1.0;          // гравитационная постоянная
+const DT = 1 / 60;      // шаг физики
+const SOFT = 50;        // сглаживание гравитации (защита от деления на 0)
+
+// --- Состояние ---
+let bodies = [];
+let ships = [];
+let particles = [];
 let keys = {};
-let camera = { x: 0, y: 0, zoom: 1 };
+let camera = { x: 0, y: 0, zoom: 0.7 };
 let paused = false;
+let follow = true;
+let respawnTimer = 0;
+let messageTimer = 0;
 
-// --- Классы ---
+const $ = id => document.getElementById(id);
 
-// Небесное тело (планета, звезда)
+// --- Небесное тело ---
 class Body {
-  constructor(x, y, mass, radius, color, name = "") {
+  constructor(x, y, vx, vy, mass, radius, color, name = '') {
     this.x = x; this.y = y;
+    this.vx = vx; this.vy = vy;
     this.mass = mass;
     this.radius = radius;
     this.color = color;
@@ -78,313 +92,490 @@ class Body {
     this.trail = [];
   }
 
-  draw() {
-    const sx = (this.x - camera.x) * camera.zoom;
-    const sy = (this.y - camera.y) * camera.zoom;
-    const sr = this.radius * camera.zoom;
-
-    // Рисуем планету
-    ctx.fillStyle = this.color;
-    ctx.beginPath();
-    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-    ctx.fill();
-    
-    // Атмосфера (полупрозрачный круг)
-    ctx.fillStyle = `rgba(138, 43, 226, 0.3)`;
-    ctx.beginPath();
-    ctx.arc(sx, sy, sr * 1.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Название
-    if (this.name) {
-      ctx.fillStyle = "#fff";
-      ctx.font = "14px Arial";
-      ctx.textAlign = "center";
-      ctx.fillText(this.name, sx, sy - sr - 10);
+  update(dt) {
+    let ax = 0, ay = 0;
+    for (const o of bodies) {
+      if (o === this) continue;
+      const dx = o.x - this.x, dy = o.y - this.y;
+      const d2 = dx * dx + dy * dy + SOFT;
+      const d = Math.sqrt(d2);
+      const a = G * o.mass / d2;
+      ax += a * dx / d;
+      ay += a * dy / d;
     }
+    this.vx += ax * dt;
+    this.vy += ay * dt;
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+
+    this.trail.push([this.x, this.y]);
+    if (this.trail.length > 300) this.trail.shift();
   }
 }
 
-// Космический корабль
+// --- Космический корабль ---
 class Ship {
   constructor(x, y) {
-    this.x = x;
-    this.y = y;
-    this.vx = 0;
-    this.vy = 0;
-    this.fuel = 100; // 100 единиц
+    this.x = x; this.y = y;
+    this.vx = 0; this.vy = 0;
+    this.fuel = 100;
     this.maxFuel = 100;
-    this.engineType = "chemical";
-    this.thrustPower = 0.8; // Сила тяги
-    this.rotation = 0; // Угол поворота в радианах
-    this.radius = 15;
+    this.engineType = 'chemical';
+    this.rotation = -Math.PI / 2; // смотрит вверх
+    this.radius = 8;
     this.landed = false;
-    this.targetBody = null; // Тело, вокруг которого хотим вращаться
+    this.landedOn = null;
+    this.surfaceAngle = 0;
+    this.thrusting = false;
+    this.alive = true;
+    this.trail = [];
   }
 
-  // Обновление физики
+  get thrustPower() { return this.engineType === 'chemical' ? 1.2 : 0.4; }
+  get consumption() { return this.engineType === 'chemical' ? 2 : 0.4; }
+
   update(dt) {
-    if (this.landed) return; // Если на поверхности, физика не работает
+    if (!this.alive) return;
 
-    let thrustX = 0;
-    let thrustY = 0;
+    if (this.landed) {
+      // Стоим на поверхности — движемся вместе с телом
+      const b = this.landedOn;
+      this.x = b.x + Math.cos(this.surfaceAngle) * (b.radius + this.radius);
+      this.y = b.y + Math.sin(this.surfaceAngle) * (b.radius + this.radius);
+      this.vx = b.vx;
+      this.vy = b.vy;
 
-    // Управление тягой (W/S)
-    if (keys['w'] || keys['ArrowUp']) {
-      const angle = this.rotation;
-      thrustX = Math.cos(angle) * this.thrustPower;
-      thrustY = Math.sin(angle) * this.thrustPower;
-      this.applyThrust(thrustX, thrustY, dt);
+      // Попытка взлёта
+      if (down('KeyW') && this.fuel > 0) {
+        this.landed = false;
+        this.landedOn = null;
+        this.thrusting = true;
+        this.fuel -= 2;
+        this.vx += Math.cos(this.rotation) * 0.5 + b.vx;
+        this.vy += Math.sin(this.rotation) * 0.5 + b.vy;
+      } else {
+        this.thrusting = false;
+      }
+      return;
     }
 
-    // Поворот (A/D)
-    if (keys['a'] || keys['ArrowLeft']) this.rotation -= 0.05;
-    if (keys['d'] || keys['ArrowRight']) this.rotation += 0.05;
+    // Поворот
+    if (down('KeyA') || down('ArrowLeft'))  this.rotation -= 2.5 * dt;
+    if (down('KeyD') || down('ArrowRight')) this.rotation += 2.5 * dt;
 
-    // Импульсный манёвр (Пробел) - резкий рывок вперед
-    if (keys[' '] && !keys['_space_held']) {
-       keys['_space_held'] = true;
-       this.applyThrust(Math.cos(this.rotation) * 5, Math.sin(this.rotation) * 5, dt);
-    } else if (!keys[' ']) {
-      keys['_space_held'] = false;
+    // Тяга
+    this.thrusting = false;
+    if (this.fuel > 0) {
+      if (down('KeyW') || down('ArrowUp')) {
+        this.vx += Math.cos(this.rotation) * this.thrustPower * dt;
+        this.vy += Math.sin(this.rotation) * this.thrustPower * dt;
+        this.fuel = Math.max(0, this.fuel - this.consumption * dt);
+        this.thrusting = true;
+        this.spawnExhaust();
+      }
+      if (down('KeyS') || down('ArrowDown')) {
+        this.vx -= Math.cos(this.rotation) * this.thrustPower * 0.6 * dt;
+        this.vy -= Math.sin(this.rotation) * this.thrustPower * 0.6 * dt;
+        this.fuel = Math.max(0, this.fuel - this.consumption * 0.6 * dt);
+        this.spawnExhaust(true);
+      }
     }
 
-    // Гравитация от всех тел
-    for (const body of bodies) {
-      const dx = body.x - this.x;
-      const dy = body.y - this.y;
-      const distSq = dx*dx + dy*dy;
-      const dist = Math.sqrt(distSq);
-
-      // Сила притяжения F = G * m1 * m2 / r^2
-      // Ускорение a = F / m_ship. Так как масса корабля условна = 1, то a = G * M / r^2
-      const acc = (G * body.mass) / distSq;
-      
-      this.vx += (dx / dist) * acc * dt;
-      this.vy += (dy / dist) * acc * dt;
+    // Гравитация
+    for (const b of bodies) {
+      const dx = b.x - this.x, dy = b.y - this.y;
+      const d2 = dx * dx + dy * dy + SOFT;
+      const d = Math.sqrt(d2);
+      const a = G * b.mass / d2;
+      this.vx += (dx / d) * a * dt;
+      this.vy += (dy / d) * a * dt;
     }
 
     // Движение
     this.x += this.vx * dt;
     this.y += this.vy * dt;
 
-    this.checkLanding();
+    this.trail.push([this.x, this.y]);
+    if (this.trail.length > 200) this.trail.shift();
+
+    this.checkSurface();
   }
 
-  applyThrust(tx, ty, dt) {
-    // Расход топлива зависит от типа двигателя
-    const consumption = this.engineType === "chemical" ? 2 : 0.5;
-    
-    if (this.fuel > 0) {
-      this.vx += tx * dt;
-      this.vy += ty * dt;
-      this.fuel -= consumption * dt;
-      if (this.fuel < 0) this.fuel = 0;
-    }
+  spawnExhaust(reverse = false) {
+    const dir = this.rotation + (reverse ? Math.PI : 0) + Math.PI; // назад
+    particles.push({
+      x: this.x, y: this.y,
+      vx: Math.cos(dir) * 30 + (Math.random() - 0.5) * 15,
+      vy: Math.sin(dir) * 30 + (Math.random() - 0.5) * 15,
+      life: 0.4, color: reverse ? '150,150,255' : '255,160,60'
+    });
   }
 
-  checkLanding() {
-    for (const body of bodies) {
-      const dx = this.x - body.x;
-      const dy = this.y - body.y;
+  checkSurface() {
+    for (const b of bodies) {
+      const dx = this.x - b.x, dy = this.y - b.y;
       const dist = Math.hypot(dx, dy);
-
-      // Если корабль коснулся поверхности
-      if (dist <= body.radius + this.radius) {
-        // Простая модель посадки: если скорость низкая, считаем что сели
-        const speed = Math.hypot(this.vx, this.vy);
-        if (speed < 0.5) {
+      if (dist <= b.radius + this.radius) {
+        // Скорость относительно поверхности тела
+        const relSpeed = Math.hypot(this.vx - b.vx, this.vy - b.vy);
+        if (relSpeed < 0.5) {
+          // Мягкая посадка
           this.landed = true;
-          this.x = body.x + (dx / dist) * body.radius;
-          this.y = body.y + (dy / dist) * body.radius;
-          // Сбрасываем скорость при посадке
-          this.vx = 0; 
-          this.vy = 0;
+          this.landedOn = b;
+          this.surfaceAngle = Math.atan2(dy, dx);
+          this.vx = b.vx; this.vy = b.vy;
+          showMessage('🛬 Мягкая посадка на ' + (b.name || 'тело') + '!');
+        } else {
+          // Крушение
+          this.crash();
         }
+        return;
       }
     }
   }
 
+  crash() {
+    this.alive = false;
+    for (let i = 0; i < 40; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = Math.random() * 25;
+      particles.push({
+        x: this.x, y: this.y,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        life: 1.2, color: Math.random() < 0.5 ? '255,120,40' : '255,220,120'
+      });
+    }
+    showMessage('💥 Крушение! Слишком высокая скорость при контакте.');
+    respawnTimer = 3;
+  }
+
+  boost() {
+    if (!this.alive || this.landed) return;
+    if (this.fuel < 5) return;
+    this.fuel -= 5;
+    this.vx += Math.cos(this.rotation) * 2;
+    this.vy += Math.sin(this.rotation) * 2;
+  }
+
   draw() {
-    const sx = (this.x - camera.x) * camera.zoom + canvas.width/2;
-    const sy = (this.y - camera.y) * camera.zoom + canvas.height/2;
+    if (!this.alive) return;
+    const [sx, sy] = toScreen(this.x, this.y);
+
+    // След
+    if (this.trail.length > 1) {
+      ctx.strokeStyle = 'rgba(120,200,255,0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      this.trail.forEach((p, i) => {
+        const [tx, ty] = toScreen(p[0], p[1]);
+        i === 0 ? ctx.moveTo(tx, ty) : ctx.lineTo(tx, ty);
+      });
+      ctx.stroke();
+    }
 
     ctx.save();
     ctx.translate(sx, sy);
     ctx.rotate(this.rotation);
+    const s = camera.zoom;
 
-    // Корпус корабля
-    ctx.fillStyle = '#fff';
-    ctx.beginPath();
-    ctx.moveTo(0, -20);
-    ctx.lineTo(-10, 10);
-    ctx.lineTo(0, 5);
-    ctx.lineTo(10, 10);
-    ctx.closePath();
-    ctx.fill();
-
-    // Огонь двигателя (если есть тяга)
-    if (keys['w'] || keys['ArrowUp']) {
-      ctx.fillStyle = 'orange';
+    // Пламя двигателя
+    if (this.thrusting) {
+      ctx.fillStyle = 'rgba(255,150,50,0.9)';
       ctx.beginPath();
-      ctx.arc(0, 25, 8, 0, Math.PI*2);
-      ctx.fill();
-      ctx.fillStyle = 'red';
-      ctx.beginPath();
-      ctx.arc(0, 35, 4, 0, Math.PI*2);
+      ctx.moveTo(-4 * s, 6 * s);
+      ctx.lineTo(4 * s, 6 * s);
+      ctx.lineTo(0, (14 + Math.random() * 8) * s);
+      ctx.closePath();
       ctx.fill();
     }
 
+    // Корпус
+    ctx.fillStyle = '#e8e8f0';
+    ctx.beginPath();
+    ctx.moveTo(0, -10 * s);
+    ctx.lineTo(-6 * s, 8 * s);
+    ctx.lineTo(6 * s, 8 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#3b82f6';
+    ctx.beginPath();
+    ctx.arc(0, -2 * s, 2.5 * s, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
 
-    // Индикатор топлива над кораблем
-    const barX = sx - 20;
-    const barY = sy - 30;
+    // Полоска топлива
+    const bw = 40, bh = 5;
     ctx.fillStyle = '#333';
-    ctx.fillRect(barX, barY, 40, 6);
-    
-    const fillPercent = this.fuel / this.maxFuel;
-    ctx.fillStyle = fillPercent > 0.2 ? '#4ade80' : '#ef4444';
-    ctx.fillRect(barX + 1, barY + 1, 38 * fillPercent, 4);
+    ctx.fillRect(sx - bw / 2, sy - 26, bw, bh);
+    const frac = this.fuel / this.maxFuel;
+    ctx.fillStyle = frac > 0.2 ? '#4ade80' : '#ef4444';
+    ctx.fillRect(sx - bw / 2 + 1, sy - 25, (bw - 2) * frac, bh - 2);
   }
 }
 
-// --- Инициализация ---
+// --- Утилиты ---
+function down(code) { return !!keys[code]; }
 
+function toScreen(wx, wy) {
+  return [
+    (wx - camera.x) * camera.zoom + canvas.width / 2,
+    (wy - camera.y) * camera.zoom + canvas.height / 2
+  ];
+}
+
+function showMessage(text) {
+  const el = $('msg');
+  el.innerText = text;
+  el.style.display = 'block';
+  messageTimer = 2.5;
+}
+
+// --- Инициализация ---
 function init() {
   bodies = [];
   ships = [];
   particles = [];
 
-  // Создаем Солнце
-  bodies.push(new Body(0, 0, 30000, 80, '#ffcc00', 'Солнце'));
-  
-  // Создаем Землю
-  bodies.push(new Body(400, 0, 6000, 40, '#4fa3f7', 'Земля'));
-  
-  // Создаем Луну
-  bodies.push(new Body(450, 0, 700, 15, '#a0a0a0', 'Луна'));
+  const sun = new Body(0, 0, 0, 0, 30000, 80, '#ffcc33', 'Солнце');
+  const earth = new Body(400, 0, 0, 0, 6000, 30, '#4fa3f7', 'Земля');
+  const moon = new Body(450, 0, 0, 0, 700, 12, '#b8b8c0', 'Луна');
 
-  // Создаем корабль рядом с Землей
-  const ship = new Ship(400 + 60, 0); // Чуть дальше орбиты
+  // Круговые орбитальные скорости: v = sqrt(G*M/r)
+  const earthOrbitR = 400;
+  const vEarth = Math.sqrt(G * sun.mass / earthOrbitR);       // ≈ 8.66
+  earth.vx = 0; earth.vy = vEarth;
+
+  const moonRelR = 50;
+  const vMoon = Math.sqrt(G * earth.mass / moonRelR);          // ≈ 10.95
+  moon.vx = earth.vx;
+  moon.vy = earth.vy + vMoon; // перпендикулярно линии Земля–Луна
+
+  bodies.push(sun, earth, moon);
+
+  // Корабль на орбите Земли
+  const ship = new Ship(earth.x, earth.y - 60);
+  ship.vx = earth.vx;
+  ship.vy = earth.vy - Math.sqrt(G * earth.mass / 60); // орбитальная скорость вокруг Земли
   ships.push(ship);
+
+  camera.x = earth.x;
+  camera.y = earth.y;
 }
 
-init();
+// --- Ввод ---
+addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (e.code === 'Space' && ships[0]) ships[0].boost();
+  if (e.code === 'KeyP') togglePause();
+});
+addEventListener('keyup', e => keys[e.code] = false);
 
-// --- Управление и ввод ---
+canvas.addEventListener('contextmenu', e => e.preventDefault());
 
-document.addEventListener('keydown', e => keys[e.code] = true);
-document.addEventListener('keyup', e => keys[e.code] = false);
-
-document.addEventListener('mousedown', e => {
+canvas.addEventListener('mousedown', e => {
   const rect = canvas.getBoundingClientRect();
-  const x = (e.clientX - rect.left - canvas.width/2) / camera.zoom + camera.x;
-  const y = (e.clientY - rect.top - canvas.height/2) / camera.zoom + camera.y;
+  const wx = (e.clientX - rect.left - canvas.width / 2) / camera.zoom + camera.x;
+  const wy = (e.clientY - rect.top - canvas.height / 2) / camera.zoom + camera.y;
 
-  if (e.button === 0) { // ЛКМ - создать тело
-    bodies.push(new Body(x, y, 2000, 20, '#ff4444'));
-  } else if (e.button === 2) { // ПКМ - удалить ближайшее тело
-    let closest = null;
-    let minDist = Infinity;
+  if (e.button === 0) {
+    // ЛКМ — создать тело
+    bodies.push(new Body(wx, wy, 0, 0, 2000, 18, '#ff5555', ''));
+  } else if (e.button === 2) {
+    // ПКМ — удалить ближайшее тело (кроме Солнца)
+    let closest = null, minDist = Infinity;
     for (const b of bodies) {
-      const d = Math.hypot(b.x - x, b.y - y);
+      if (b.name === 'Солнце') continue;
+      const d = Math.hypot(b.x - wx, b.y - wy);
       if (d < minDist) { minDist = d; closest = b; }
     }
-    if (closest && minDist < 100) bodies.splice(bodies.indexOf(closest), 1);
-  }
-});
-
-document.addEventListener('wheel', e => {
-  camera.zoom *= e.deltaY > 0 ? 0.9 : 1.1;
-  camera.zoom = Math.max(0.1, Math.min(5, camera.zoom));
-});
-
-// Drag для камеры
-let isDragging = false;
-let lastX = 0, lastY = 0;
-document.addEventListener('mousedown', e => {
-  if (e.button === 1) { // Средняя кнопка
+    if (closest && minDist < Math.max(40, closest.radius * 2)) {
+      bodies.splice(bodies.indexOf(closest), 1);
+    }
+  } else if (e.button === 1) {
     isDragging = true;
     lastX = e.clientX;
     lastY = e.clientY;
+    e.preventDefault();
   }
 });
-document.addEventListener('mousemove', e => {
+
+let isDragging = false, lastX = 0, lastY = 0;
+addEventListener('mousemove', e => {
   if (isDragging) {
-    const dx = (e.clientX - lastX) / camera.zoom;
-    const dy = (e.clientY - lastY) / camera.zoom;
-    camera.x -= dx;
-    camera.y -= dy;
+    camera.x -= (e.clientX - lastX) / camera.zoom;
+    camera.y -= (e.clientY - lastY) / camera.zoom;
+    follow = false;
+    $('btnFollow').innerText = '🎥 Камера: свободная';
     lastX = e.clientX;
     lastY = e.clientY;
   }
 });
-document.addEventListener('mouseup', () => isDragging = false);
+addEventListener('mouseup', () => isDragging = false);
 
-// UI кнопки
-document.getElementById('btnRestart').addEventListener('click', init);
-document.getElementById('engineSel').addEventListener('change', e => {
-  ships[0].engineType = e.target.value;
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  camera.zoom *= e.deltaY > 0 ? 0.9 : 1.1;
+  camera.zoom = Math.max(0.1, Math.min(4, camera.zoom));
+}, { passive: false });
+
+// --- Кнопки UI ---
+function togglePause() {
+  paused = !paused;
+  $('btnPause').innerText = paused ? '▶ Продолжить' : '⏸ Пауза';
+}
+$('btnPause').addEventListener('click', togglePause);
+$('btnRestart').addEventListener('click', init);
+$('btnFollow').addEventListener('click', () => {
+  follow = !follow;
+  $('btnFollow').innerText = follow ? '🎥 Камера: корабль' : '🎥 Камера: свободная';
+});
+$('engineSel').addEventListener('change', e => {
+  if (ships[0]) ships[0].engineType = e.target.value;
 });
 
-// --- Игровой цикл ---
-
+// --- HUD ---
 function updateStats() {
-  if (!ships[0]) return;
   const s = ships[0];
-  document.getElementById('fuelVal').innerText = Math.floor(s.fuel) + '%';
-  document.getElementById('speedVal').innerText = (Math.hypot(s.vx, s.vy) * 10).toFixed(1) + ' км/с';
-  
-  // Высота до ближайшего тела
+  if (!s) return;
+  $('fuelVal').innerText = Math.floor(s.fuel) + '%';
+  $('speedVal').innerText = (Math.hypot(s.vx, s.vy) * 10).toFixed(1) + ' км/с';
+
   let minDist = Infinity;
   for (const b of bodies) {
-    const d = Math.hypot(s.x - b.x, s.y - b.y) - b.radius - s.radius;
+    const d = Math.hypot(s.x - b.x, s.y - b.y) - b.radius;
     if (d < minDist) minDist = d;
   }
-  document.getElementById('altVal').innerText = minDist > 9999 ? 'Космос' : Math.max(0, Math.floor(minDist)) + ' км';
+  $('altVal').innerText = minDist > 10000 ? 'космос' : Math.max(0, Math.floor(minDist * 10)) + ' км';
 }
 
-function loop() {
-  if (!paused) {
-    ships.forEach(s => s.update(DT));
-    updateStats();
-  }
+// --- Отрисовка ---
+function drawGrid() {
+  let step = 100;
+  while (step * camera.zoom < 40) step *= 10;
+  while (step * camera.zoom > 400) step /= 10;
 
-  // Отрисовка
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-  // Рисуем сетку (опционально)
-  ctx.strokeStyle = '#111';
+  ctx.strokeStyle = '#14142a';
   ctx.lineWidth = 1;
-  const step = 100 / camera.zoom;
-  const startX = Math.floor((-camera.x) / step) * step;
-  const startY = Math.floor((-camera.y) / step) * step;
-  
   ctx.beginPath();
-  for (let x = startX; x < canvas.width / camera.zoom; x += step) {
-    ctx.moveTo((x - camera.x) * camera.zoom, 0);
-    ctx.line
-    for (let y = startY; y < canvas.height / camera.zoom; y += step) {
-      ctx.moveTo(0, (y - camera.y) * camera.zoom);
-      ctx.lineTo(canvas.width, (y - camera.y) * camera.zoom);
-    }
+  const wx0 = camera.x - canvas.width / 2 / camera.zoom;
+  const wx1 = camera.x + canvas.width / 2 / camera.zoom;
+  const wy0 = camera.y - canvas.height / 2 / camera.zoom;
+  const wy1 = camera.y + canvas.height / 2 / camera.zoom;
+  for (let wx = Math.floor(wx0 / step) * step; wx <= wx1; wx += step) {
+    const [sx] = toScreen(wx, 0);
+    ctx.moveTo(sx, 0); ctx.lineTo(sx, canvas.height);
+  }
+  for (let wy = Math.floor(wy0 / step) * step; wy <= wy1; wy += step) {
+    const [, sy] = toScreen(0, wy);
+    ctx.moveTo(0, sy); ctx.lineTo(canvas.width, sy);
+  }
+  ctx.stroke();
+}
+
+function drawBody(b) {
+  const [sx, sy] = toScreen(b.x, b.y);
+  const sr = Math.max(2, b.radius * camera.zoom);
+
+  // След
+  if (b.trail.length > 1) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    b.trail.forEach((p, i) => {
+      const [tx, ty] = toScreen(p[0], p[1]);
+      i === 0 ? ctx.moveTo(tx, ty) : ctx.lineTo(tx, ty);
+    });
     ctx.stroke();
-
-  // Отрисовка тел
-  for (const body of bodies) {
-    body.draw();
   }
 
-  // Отрисовка кораблей
-  for (const ship of ships) {
-    ship.draw();
+  // Свечение для звезды, атмосфера для остальных
+  ctx.fillStyle = b.name === 'Солнце'
+    ? 'rgba(255,200,80,0.25)'
+    : 'rgba(120,80,220,0.25)';
+  ctx.beginPath();
+  ctx.arc(sx, sy, sr * 1.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = b.color;
+  ctx.beginPath();
+  ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (b.name) {
+    ctx.fillStyle = '#fff';
+    ctx.font = '13px Segoe UI';
+    ctx.textAlign = 'center';
+    ctx.fillText(b.name, sx, sy - sr - 10);
   }
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    const [sx, sy] = toScreen(p.x, p.y);
+    ctx.fillStyle = `rgba(${p.color},${Math.max(0, p.life)})`;
+    ctx.fillRect(sx - 1.5, sy - 1.5, 3, 3);
+  }
+}
+
+// --- Игровой цикл ---
+let lastTime = performance.now();
+
+function loop(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  if (!paused) {
+    for (const b of bodies) b.update(DT);
+    for (const s of ships) s.update(DT);
+
+    // Частицы
+    for (const p of particles) {
+      p.x += p.vx * DT;
+      p.y += p.vy * DT;
+      p.life -= DT;
+    }
+    particles = particles.filter(p => p.life > 0);
+
+    // Возрождение после крушения
+    if (respawnTimer > 0) {
+      respawnTimer -= DT;
+      if (respawnTimer <= 0) {
+        const earth = bodies.find(b => b.name === 'Земля') || bodies[0];
+        const ship = new Ship(earth.x, earth.y - earth.radius - 40);
+        ship.vx = earth.vx;
+        ship.vy = earth.vy - Math.sqrt(G * earth.mass / (earth.radius + 40));
+        ships = [ship];
+      }
+    }
+
+    if (messageTimer > 0) {
+      messageTimer -= DT;
+      if (messageTimer <= 0) $('msg').style.display = 'none';
+    }
+  }
+
+  // Камера следует за кораблём
+  const s = ships[0];
+  if (follow && s && s.alive) {
+    camera.x = s.x;
+    camera.y = s.y;
+  }
+
+  updateStats();
+
+  // Рендер
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawGrid();
+  for (const b of bodies) drawBody(b);
+  drawParticles();
+  for (const sh of ships) sh.draw();
 
   requestAnimationFrame(loop);
 }
 
-loop();
+init();
+requestAnimationFrame(loop);
 </script>
 </body>
 </html>
