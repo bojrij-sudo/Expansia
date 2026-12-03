@@ -1,75 +1,682 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8">
-  <title>Космический симулятор</title>
-  <style>
-    html, body { margin: 0; height: 100%; background: #050510; overflow: hidden; font-family: 'Segoe UI', Tahoma, Verdana, sans-serif; }
-    canvas { display: block; }
-    #ui {
-      position: fixed; top: 15px; left: 15px; z-index: 10;
-      color: #fff; background: rgba(0,0,0,.7); padding: 15px; border-radius: 8px;
-      backdrop-filter: blur(5px); border: 1px solid #444; user-select: none;
-    }
-    .ui-row { margin-bottom: 6px; }
-    .stat { font-size: 14px; color: #ccc; margin-right: 20px; }
-    .active-stat { color: #4ade80; font-weight: bold; }
-    button, select {
-      background: #1f2937; color: #fff; border: 1px solid #666;
-      border-radius: 4px; padding: 5px 12px; cursor: pointer;
-      font-size: 13px; margin-right: 8px;
-    }
-    button:hover { background: #334155; }
-    #msg {
-      position: fixed; top: 40%; left: 50%; transform: translate(-50%,-50%);
-      color: #fff; font-size: 26px; font-weight: bold; z-index: 20;
-      text-shadow: 0 0 10px #000; display: none; text-align: center;
-    }
-    #hint { font-size: 11px; color: #888; margin-top: 12px; line-height: 1.4; }
-  </style>
+<meta charset="UTF-8">
+<title>Космическая программа</title>
+<style>
+  html,body{margin:0;height:100%;background:#04040c;overflow:hidden;font-family:'Segoe UI',Tahoma,sans-serif;}
+  canvas{display:block;}
+  .panel{position:fixed;z-index:10;color:#fff;background:rgba(10,14,30,.85);border:1px solid #3a4a7a;border-radius:10px;padding:12px;backdrop-filter:blur(6px);}
+  #hud{top:10px;left:10px;pointer-events:none;font-size:13px;}
+  #hud b{color:#4ade80;}
+  #missions{top:10px;right:10px;width:270px;font-size:12px;pointer-events:none;}
+  #missions h3{margin:2px 0 8px;font-size:14px;}
+  .mi{margin:3px 0;color:#8ea;}
+  .mi.done{color:#4ade80;}
+  .mi.cur{color:#fbbf24;}
+  #hint{bottom:10px;left:10px;font-size:11px;color:#8899bb;pointer-events:none;line-height:1.5;}
+  #vab{top:50%;left:50%;transform:translate(-50%,-50%);width:640px;max-height:92vh;overflow:auto;pointer-events:auto;}
+  #vab h2{margin:0 0 6px;font-size:18px;}
+  .vcols{display:flex;gap:10px;}
+  .vcol{flex:1;}
+  .vcol h4{margin:6px 0 4px;font-size:12px;color:#9db;}
+  .partbtn{display:block;width:100%;text-align:left;background:#1c2440;color:#dfe6ff;border:1px solid #33407a;border-radius:6px;padding:5px 8px;margin:3px 0;cursor:pointer;font-size:12px;}
+  .partbtn:hover{background:#2a3768;}
+  .partbtn small{color:#8899cc;display:block;}
+  #stacklist{background:#0a0f22;border:1px solid #2a3768;border-radius:6px;padding:6px;min-height:120px;font-size:12px;}
+  .stackrow{display:flex;justify-content:space-between;padding:2px 4px;border-bottom:1px dashed #223;}
+  .stackrow button{background:#7a2436;border:1px solid #b04a60;color:#fff;border-radius:4px;cursor:pointer;font-size:11px;padding:1px 6px;}
+  #vstats{font-size:12px;margin-top:8px;line-height:1.5;}
+  .warn{color:#f87171;}
+  .ok{color:#4ade80;}
+  #vab .big{width:100%;margin-top:10px;background:#166534;border:1px solid #22c55e;color:#fff;border-radius:8px;padding:10px;font-size:15px;cursor:pointer;}
+  #vab .big:hover{background:#1d7a41;}
+  .tpl{background:#312e81;border:1px solid #6366f1;border-radius:6px;padding:4px 8px;cursor:pointer;color:#fff;font-size:12px;margin:2px;}
+  #msg{position:fixed;top:38%;left:50%;transform:translate(-50%,-50%);color:#fff;font-size:24px;font-weight:bold;z-index:30;text-shadow:0 0 12px #000;display:none;text-align:center;pointer-events:none;}
+  #result{top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;display:none;pointer-events:auto;z-index:40;}
+  #result button{margin:6px;background:#1c2440;border:1px solid #33407a;color:#fff;border-radius:6px;padding:8px 16px;cursor:pointer;font-size:14px;}
+  .ctl{display:inline-block;background:#1c2440;border:1px solid #33407a;border-radius:6px;padding:3px 10px;margin:2px;cursor:pointer;font-size:12px;color:#fff;}
+  .ctl.on{background:#b45309;border-color:#f59e0b;}
+</style>
 </head>
 <body>
-  <canvas id="c"></canvas>
+<canvas id="c"></canvas>
 
-  <div id="ui">
-    <div class="ui-row">
-      <span class="stat">Топливо: <span id="fuelVal" class="active-stat">100%</span></span>
-      <span class="stat">Скорость: <span id="speedVal" class="active-stat">0 км/с</span></span>
-      <span class="stat">Высота: <span id="altVal" class="active-stat">0 км</span></span>
-    </div>
-    <div class="ui-row">
-      <button id="btnRestart">🔄 Перезапуск</button>
-      <button id="btnFollow">🎥 Камера: корабль</button>
-      <button id="btnPause">⏸ Пауза</button>
-      <select id="engineSel">
-        <option value="chemical">Химический</option>
-        <option value="ion">Ионный</option>
-        <option value="rocket">Ракетный</option>
-        <option value="electric">Электрический</option>
-        <option value="nuclear">Ядерный</option>
-      </select>
-    </div>
-    <div id="hint">
-      W — тяга вперёд, S — торможение, A/D — поворот, Пробел — импульс-рывок<br>
-      ЛКМ — создать тело, ПКМ — удалить тело, СКМ — сдвиг камеры, колесо — зум
+<div id="hud" class="panel">
+  <div>Топливо: <b id="fuelVal">—</b> &nbsp; Тяга: <b id="thrVal">0%</b></div>
+  <div>Высота: <b id="altVal">0</b> км &nbsp; Скорость: <b id="spdVal">0</b> &nbsp; Δv остаток: <b id="dvVal">—</b></div>
+  <div id="warpRow"></div>
+</div>
+
+<div id="missions" class="panel">
+  <h3>Программа полётов</h3>
+  <div id="mlist"></div>
+</div>
+
+<div id="hint" class="panel">
+  W/S — тяга больше/меньше &nbsp; A/D — поворот &nbsp; ПРОБЕЛ — отделить ступень<br>
+  C — парашют &nbsp; V — отделить спутник &nbsp; T — ускорение времени &nbsp; P — пауза<br>
+  Колесо мыши — зум. Собирай ракету в ангаре: без теплового щита в атмосферу на скорости сгоришь!
+</div>
+
+<div id="msg"></div>
+
+<div id="vab" class="panel">
+  <h2>🛠 Ангар: сборка ракеты</h2>
+  <div>
+    Шаблоны:
+    <button class="tpl" onclick="template('probe')">Зонд-спутник</button>
+    <button class="tpl" onclick="template('orbit')">Орбитальный корабль</button>
+    <button class="tpl" onclick="template('moon')">Лунная экспедиция</button>
+  </div>
+  <div class="vcols" style="margin-top:8px;">
+    <div class="vcol" id="catalog"></div>
+    <div class="vcol">
+      <h4>Стек ракеты (снизу вверх)</h4>
+      <div id="stacklist"></div>
+      <div id="vstats"></div>
+      <button class="big" onclick="launch()">🚀 НА СТАРТ</button>
     </div>
   </div>
+</div>
 
-  <div id="msg"></div>
+<div id="result" class="panel">
+  <h2 id="resTitle"></h2>
+  <p id="resText"></p>
+  <button onclick="retry()">🔄 Заново</button>
+  <button onclick="toVab()">🛠 В ангар</button>
+</div>
 
-  <script>
-const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
+<script>
+"use strict";
+// ================= КОНСТАНТЫ МИРА =================
+const R_E = 300, ATMO = 70, GM_E = 5e5;         // Земля: радиус, атмосфера, гравитация
+const R_M = 60, GM_M = 6e3, MOON_ORBIT = 3000, MOON_SOI = 700; // Луна
+const G0 = GM_E / (R_E * R_E);                  // ускорение у поверхности Земли
+const DT = 1 / 60;
 
-// Инициализация
-function init() {
-  // Ваш код инициализации
+// ================= КАТАЛОГ ДЕТАЛЕЙ =================
+const PARTS = {
+  engines: [
+    {id:'eng_mercury', name:'Двигатель «Меркурий»', mass:2, thrust:150, flow:4.0, info:'малый химический'},
+    {id:'eng_antei',   name:'Двигатель «Антей»',    mass:4, thrust:350, flow:6.0, info:'средний химический'},
+    {id:'eng_tsar',    name:'Двигатель «Царь»',     mass:7, thrust:600, flow:8.0, info:'тяжёлый химический'},
+    {id:'eng_ion',     name:'Ионный двигатель',     mass:1, thrust:25,  flow:0.15, info:'эффективный, нужна энергия', ion:true},
+    {id:'eng_nuclear', name:'Ядерный двигатель',    mass:8, thrust:300, flow:1.2, info:'очень эффективный'},
+  ],
+  tanks: [
+    {id:'tank_s', name:'Бак малый',    mass:1,   fuel:40},
+    {id:'tank_m', name:'Бак средний',  mass:2.5, fuel:100},
+    {id:'tank_l', name:'Бак большой',  mass:5,   fuel:220},
+  ],
+  pods: [
+    {id:'pod_east', name:'Капсула «Восток»',   mass:2, info:'космонавт на борту'},
+    {id:'pod_orb',  name:'Орбитальный отсек',  mass:4.5, info:'комфорт в дальнем полёте'},
+    {id:'probe',    name:'Аппарат-зонд',       mass:0.6, info:'беспилотный, для спутников'},
+  ],
+  extras: [
+    {id:'fairing', name:'Обтекатель',        mass:0.3, info:'−50% сопротивления'},
+    {id:'chute',   name:'Парашют',           mass:0.4, info:'посадка на Землю (C)'},
+    {id:'shield',  name:'Тепловой щит',      mass:0.8, info:'выдержит вход в атмосферу'},
+    {id:'solar',   name:'Солнечные панели',  mass:0.2, info:'энергия для ионных двигателей'},
+    {id:'fins',    name:'Стабилизаторы',     mass:0.3, info:'×2 скорость поворота'},
+    {id:'wings',   name:'Крылья',            mass:0.5, info:'снижение в атмосфере'},
+    {id:'adapter', name:'Крепление-адаптер', mass:0.15, info:'нужен для отделения спутника'},
+  ]
+};
+const ALL = {};
+for (const k in PARTS) PARTS[k].forEach(p => ALL[p.id] = p);
+
+// ================= МИССИИ =================
+const MISSIONS = [
+  {id:'space',    name:'Граница космоса',    desc:'Подняться выше 70 км'},
+  {id:'sat',      name:'Спутник на орбите',  desc:'Вывести зонд на орбиту и отделить его (V)'},
+  {id:'orbit',    name:'Кругосветка',        desc:'Совершить полный оборот вокруг Земли'},
+  {id:'moonfly',  name:'К Луне',             desc:'Войти в зону притяжения Луны'},
+  {id:'moonorbit',name:'Лунная орбита',      desc:'Совершить полный оборот вокруг Луны'},
+  {id:'moonland', name:'На поверхность Луны',desc:'Мягкая посадка на Луну'},
+  {id:'return',   name:'Возвращение домой',  desc:'После Луны — посадка на Землю'},
+];
+let completed = new Set();
+
+// ================= СОСТОЯНИЕ =================
+let scene = 'vab';          // vab | flight
+let stack = [];             // детали снизу вверх
+let rocket = null, sat = null, moon = null;
+let cam = {x:0, y:R_E, zoom:0.8, wheelMult:1};
+let timeWarp = 1, paused = false;
+let particles = [];
+let stars = [];
+for (let i = 0; i < 300; i++) stars.push([Math.random()*3000-1500, Math.random()*3000-1500, Math.random()]);
+const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
+function resize(){ canvas.width = innerWidth; canvas.height = innerHeight; }
+resize(); addEventListener('resize', resize);
+const $ = id => document.getElementById(id);
+
+// ================= АНГАР =================
+function buildCatalog(){
+  let html = '';
+  for (const cat of ['engines','tanks','pods','extras']) {
+    html += `<h4>${{engines:'Двигатели',tanks:'Топливные баки',pods:'Кабины и зонды',extras:'Оборудование'}[cat]}</h4>`;
+    for (const p of PARTS[cat]) {
+      const extra = p.thrust ? `тяга ${p.thrust}` : (p.fuel ? `топливо ${p.fuel}` : '');
+      html += `<button class="partbtn" onclick="addPart('${p.id}')">＋ ${p.name}<small>${extra} · масса ${p.mass}</small></button>`;
+    }
+  }
+  $('catalog').innerHTML = html;
+}
+function addPart(id){ if (stack.length < 10) stack.push(id); renderVAB(); }
+function removePart(i){ stack.splice(i,1); renderVAB(); }
+function template(t){
+  if (t==='probe')   stack = ['eng_tsar','tank_l','eng_ion','tank_s','adapter','probe','solar','fairing'];
+  if (t==='orbit')   stack = ['eng_tsar','tank_l','eng_antei','tank_m','adapter','probe','solar','fairing'];
+  if (t==='moon')    stack = ['eng_tsar','tank_l','tank_l','eng_antei','tank_m','eng_nuclear','tank_s','pod_east','adapter','shield','chute','solar','fins'];
+  renderVAB();
+}
+function calcStats(){
+  let dry=0, fuel=0, thrust=0, flow=0, hasEngine=false, hasCrew=false, hasProbe=false, hasAdapter=false;
+  for (const id of stack) {
+    const p = ALL[id];
+    dry += p.mass;
+    if (p.thrust){ hasEngine=true; thrust+=p.thrust; flow+=p.flow; }
+    if (p.fuel) fuel += p.fuel;
+    if (p.id==='pod_east'||p.id==='pod_orb') hasCrew=true;
+    if (p.id==='probe') hasProbe=true;
+    if (p.id==='adapter') hasAdapter=true;
+  }
+  const m0 = dry+fuel;
+  const ve = flow>0 ? thrust/flow : 0;
+  const dv = (hasEngine && dry>0) ? ve*Math.log(m0/dry) : 0;
+  const twr = thrust/(m0*G0);
+  return {dry,fuel,thrust,flow,ve,dv,twr,hasEngine,hasCrew,hasProbe,hasAdapter};
+}
+function renderVAB(){
+  const s = calcStats();
+  $('stacklist').innerHTML = stack.length
+    ? stack.map((id,i)=>`<div class="stackrow"><span>${ALL[id].name}</span><button onclick="removePart(${i})">✕</button></div>`).reverse().join('')
+    : '<i style="color:#667">Пусто — добавь детали слева</i>';
+  let warn = '';
+  if (!s.hasEngine) warn += '<span class="warn">Нет двигателя!</span><br>';
+  if (s.fuel===0 && s.hasEngine) warn += '<span class="warn">Нет топлива!</span><br>';
+  if (s.hasProbe && !s.hasAdapter) warn += '<span class="warn">Зонду нужен крепление-адаптер, чтобы отделиться</span><br>';
+  if (s.hasEngine && s.twr < 1) warn += '<span class="warn">Тяга < 1 — не оторвётся от Земли (TWR ' + s.twr.toFixed(2) + ')</span><br>';
+  $('vstats').innerHTML =
+    `Масса: ${s.m0_mass ?? (s.dry+s.fuel)} &nbsp;|&nbsp; Тяга: ${s.thrust}<br>`+
+    `Δv запас: <span class="${s.dv>70?'ok':'warn'}">${s.dv.toFixed(0)}</span> &nbsp;|&nbsp; TWR: ${s.twr.toFixed(2)}<br>`+
+    (s.hasCrew ? '<span class="ok">Экипаж: есть</span>' : '<span class="ok">Беспилотный</span>') + '<br>' + warn;
+}
+function launch(){
+  const s = calcStats();
+  if (!s.hasEngine || s.fuel===0 || (s.hasProbe && !s.hasAdapter)) { showMsg('⚠ Ракета не готова — проверь ангар!'); return; }
+  const tanks = stack.filter(id=>ALL[id].fuel).map(id=>({id, fuel:ALL[id].fuel}));
+  rocket = {
+    x:0, y:R_E+8, vx:0, vy:0, angle:0, throttle:0,
+    parts: stack.slice(), engines: stack.filter(id=>ALL[id].thrust),
+    tanks, dryMass: s.dry, totalFuel: s.fuel,
+    landed:true, onMoon:false, alive:true, chute:false, plasma:0,
+    orbitAng:0, prevAng:null, moonAng:0, prevMoonAng:null, visitedMoon:false,
+    trail:[], fairing:true, energy: PARTS.extras.some(p=>p.id==='solar') ? 1e9 : 60
+  };
+  sat = null; particles = [];
+  moon = {ang:0.4, x:0, y:0, vx:0, vy:0};
+  updateMoon(0);
+  cam.x=0; cam.y=R_E; cam.zoom=0.8;
+  timeWarp=1; paused=false;
+  scene='flight';
+  $('vab').style.display='none';
+  renderMissions(true);
+  showMsg('🚀 Стартовый стол готов. W — тяга!');
+}
+function toVab(){ scene='vab'; rocket=null; sat=null; $('vab').style.display='block'; $('result').style.display='none'; }
+
+// ================= ФИЗИКА =================
+function rocketMass(){
+  let m = rocket.dryMass;
+  for (const t of rocket.tanks) m += t.fuel;
+  return m;
+}
+function gravity(px,py){
+  const r = Math.hypot(px,py), d2 = r*r;
+  let ax = -GM_E*px/(d2*r), ay = -GM_E*py/(d2*r);
+  const dm = Math.hypot(moon.x-px, moon.y-py);
+  if (dm>1){ const m3 = dm*dm*dm; ax += -GM_M*(moon.x-px)/m3; ay += -GM_M*(moon.y-py)/m3; }
+  return [ax,ay];
+}
+function wrapAngle(a){ while(a>Math.PI)a-=2*Math.PI; while(a<-Math.PI)a+=2*Math.PI; return a; }
+function orbitParams(x,y,vx,vy){
+  const r=Math.hypot(x,y), v2=vx*vx+vy*vy, h=x*vy-y*vx;
+  const a=1/(2/r - v2/GM_E), e=Math.sqrt(Math.max(0,1-h*h/(GM_E*a)));
+  return {peri:a*(1-e), apo:a*(1+e)};
+}
+function physStep(dt){
+  updateMoon(dt);
+  const r = rocket, sp = Math.hypot(r.vx,r.vy);
+  if (r.landed){
+    const base = r.onMoon ? moon : {x:0,y:R_E};
+    const phi = Math.atan2(r.y-base.y, r.x-base.x);
+    const Rb = r.onMoon ? R_M : R_E;
+    r.x = base.x + Math.cos(phi)*(Rb+8);
+    r.y = base.y + Math.sin(phi)*(Rb+8);
+    r.vx = base.vx||0; r.vy = base.vy||0;
+    r.angle = phi - Math.PI/2;
+    r.throttle = Math.max(0, r.throttle);
+    if (r.throttle>0.05 && thrustAccel() > (r.onMoon ? GM_M/(Rb*Rb) : G0)*0.95){
+      r.landed=false; r.onMoon=false;
+      showMsg('🚀 Отрыв от поверхности!');
+    }
+    return;
+  }
+  // гравитация
+  let [ax,ay] = gravity(r.x,r.y);
+  // тяга
+  if (r.throttle>0 && r.fuelLeft()>0){
+    const [tx,ty] = thrustAccel();
+    ax += Math.sin(r.angle)*tx; ay += -Math.cos(r.angle)*tx;
+    burn(dt);
+    exhaust();
+  }
+  // атмосфера и сопротивление
+  const alt = Math.hypot(r.x,r.y)-R_E;
+  const rho = alt>ATMO ? 0 : Math.exp(-alt/28);
+  if (rho>0.001){
+    let k = 0.0016;
+    if (r.fairing) k*=0.5;
+    if (r.chute) k*=14;
+    if (hasPart('wings') && r.chute) k*=1.5;
+    ax -= k*rho*sp*r.vx; ay -= k*rho*sp*r.vy;
+    // тепловой нагрев
+    if (sp>50 && rho>0.12){
+      if (hasPart('shield')){
+        r.plasma = 1;
+        r.dryMass = Math.max(4, r.dryMass-0.03*dt*60);
+      } else { destroy('🔥 Корабль сгорел в атмосфере без теплового щита'); return; }
+    } else r.plasma = Math.max(0, r.plasma-dt*2);
+    if (rho>0.5 && sp>2 && hasPart('wings')){
+      // крылья гасят боковую скорость — стабилизация
+      const vdir = Math.atan2(r.vy,r.vx), vdirNose = Math.atan2(-Math.cos(r.angle),Math.sin(r.angle));
+      r.angle += wrapAngle(vdir - vdirNose)*dt*1.2;
+    }
+  } else r.plasma=0;
+  r.vx += ax*dt; r.vy += ay*dt;
+  r.x += r.vx*dt; r.y += r.vy*dt;
+  r.trail.push([r.x,r.y]); if (r.trail.length>500) r.trail.shift();
+
+  // накапливаем обороты вокруг Земли (вне атмосферы и вне зоны Луны)
+  const dR = Math.hypot(r.x,r.y), dMoon = Math.hypot(r.x-moon.x,r.y-moon.y);
+  if (dR>R_E+ATMO && dMoon>MOON_SOI){
+    const a = Math.atan2(r.y,r.x);
+    if (r.prevAng!==null) r.orbitAng += wrapAngle(a-r.prevAng);
+    r.prevAng = a;
+    if (Math.abs(r.orbitAng)>=2*Math.PI && !completed.has('orbit')){
+      completeMission('orbit'); r.orbitAng=0;
+    }
+  } else r.prevAng=null;
+  // Луна
+  if (dMoon<MOON_SOI){
+    if (!r.visitedMoon){ r.visitedMoon=true; completeMission('moonfly'); }
+    const a = Math.atan2(r.y-moon.y, r.x-moon.x);
+    if (r.prevMoonAng!==null) r.moonAng += wrapAngle(a-r.prevMoonAng);
+    r.prevMoonAng = a;
+    if (Math.abs(r.moonAng)>=2*Math.PI && !completed.has('moonorbit')){
+      completeMission('moonorbit'); r.moonAng=0;
+    }
+  } else r.prevMoonAng=null;
+
+  // контакт с Землёй
+  if (dR <= R_E+8){
+    if (sp<4){
+      r.landed=true; r.onMoon=false;
+      if (r.visitedMoon) completeMission('return');
+    } else destroy('💥 Крушение о Землю: скорость '+sp.toFixed(1));
+    return;
+  }
+  // контакт с Луной
+  if (dMoon <= R_M+8){
+    const rel = Math.hypot(r.vx-moon.vx, r.vy-moon.vy);
+    if (rel<5){ r.landed=true; r.onMoon=true; completeMission('moonland'); }
+    else destroy('💥 Крушение о Луну: скорость '+rel.toFixed(1));
+    return;
+  }
+  // спутник
+  if (sat){
+    let [sax,say] = gravity(sat.x,sat.y);
+    sat.vx+=sax*dt; sat.vy+=say*dt; sat.x+=sat.vx*dt; sat.y+=sat.vy*dt;
+    const o = orbitParams(sat.x,sat.y,sat.vx,sat.vy);
+    if (o.peri>R_E+ATMO && !completed.has('sat')) completeMission('sat');
+  }
+  // обтекатель сбрасывается сам
+  if (r.fairing && alt>ATMO){ r.fairing=false; r.parts = r.parts.filter(p=>p!=='fairing'); showMsg('Обтекатель сброшен'); }
+}
+function hasPart(id){ return rocket.parts.includes(id); }
+function thrustAccel(){
+  let F=0;
+  for (const id of rocket.engines){ const e=ALL[id]; F += e.thrust*rocket.throttle; }
+  return [F/rocketMass(), F/rocketMass()]; // одинаково по осям, вернём величину
+}
+function burn(dt){
+  let need = 0;
+  for (const id of rocket.engines){ const e=ALL[id]; need += e.flow*rocket.throttle*dt; if (e.ion) rocket.energy -= dt*2; }
+  if (rocket.energy<0 && rocket.engines.some(id=>ALL[id].ion)){
+    showMsg('⚡ Энергия кончилась — ионный двигатель молчит'); rocket.energy=0;
+  }
+  for (const t of rocket.tanks){
+    if (need<=0) break;
+    const d = Math.min(t.fuel, need); t.fuel-=d; need-=d;
+  }
+}
+function exhaust(){
+  const bx = rocket.x - Math.sin(rocket.angle)*10, by = rocket.y + Math.cos(rocket.angle)*10;
+  for (let i=0;i<2;i++) particles.push({
+    x:bx, y:by,
+    vx:-Math.sin(rocket.angle)*40+(Math.random()-0.5)*14 - rocket.vx*0.2,
+    vy: Math.cos(rocket.angle)*40+(Math.random()-0.5)*14 - rocket.vy*0.2,
+    life:0.5, col:'255,160,60'
+  });
+  if (rocket.plasma>0.5) for (let i=0;i<2;i++) particles.push({
+    x:rocket.x+(Math.random()-0.5)*10, y:rocket.y+(Math.random()-0.5)*10,
+    vx:-rocket.vx*0.4, vy:-rocket.vy*0.4, life:0.4, col:'255,80,120'
+  });
+}
+function updateMoon(dt){
+  const w = Math.sqrt(GM_E/(MOON_ORBIT*MOON_ORBIT*MOON_ORBIT));
+  moon.ang += w*dt;
+  moon.x = MOON_ORBIT*Math.cos(moon.ang); moon.y = MOON_ORBIT*Math.sin(moon.ang);
+  moon.vx = -MOON_ORBIT*w*Math.sin(moon.ang); moon.vy = MOON_ORBIT*w*Math.cos(moon.ang);
+}
+function deploySat(){
+  if (!rocket || !rocket.alive || sat) return;
+  if (!hasPart('probe')) { showMsg('На борту нет зонда-спутника'); return; }
+  if (!hasPart('adapter')) { showMsg('Нужно крепление-адаптер'); return; }
+  const alt = Math.hypot(rocket.x,rocket.y)-R_E;
+  if (alt<ATMO){ showMsg('Слишком низко — отделение только в космосе'); return; }
+  sat = {x:rocket.x, y:rocket.y, vx:rocket.vx, vy:rocket.vy, trail:[]};
+  rocket.dryMass -= ALL.probe.mass;
+  rocket.parts = rocket.parts.filter(p=>p!=='probe');
+  showMsg('🛰 Спутник отделён! Проверяем орбиту…');
+}
+function stage(){
+  const r = rocket;
+  const eng = r.engines[0];
+  const tank = r.tanks[0];
+  if (!eng){ showMsg('Ступеней больше нет'); return; }
+  if (tank && tank.fuel>1){ showMsg('В нижнем баке ещё топливо — израсходуй его'); return; }
+  r.engines.shift(); if (tank) r.tanks.shift();
+  r.parts = r.parts.filter((p,i)=>!(p===eng && i===r.parts.indexOf(eng)));
+  // просто убираем первое вхождение двигателя и бака из визуального стека
+  if (tank) r.parts.splice(r.parts.indexOf(tank.id),1);
+  r.parts.splice(r.parts.indexOf(eng),1);
+  r.dryMass -= ALL[eng].mass + (tank?ALL[tank.id].mass:0);
+  for (let i=0;i<25;i++) particles.push({
+    x:r.x, y:r.y, vx:(Math.random()-0.5)*30, vy:(Math.random()-0.5)*30+10, life:0.8, col:'200,200,255'});
+  showMsg('Ступень отделена');
+}
+function destroy(reason){
+  rocket.alive=false;
+  for (let i=0;i<50;i++) particles.push({
+    x:rocket.x, y:rocket.y, vx:(Math.random()-0.5)*50, vy:(Math.random()-0.5)*50,
+    life:1.2, col:Math.random()<0.5?'255,120,40':'255,220,120'});
+  fail(reason);
+}
+function completeMission(id){
+  if (completed.has(id)) return;
+  completed.add(id);
+  showMsg('✅ Миссия выполнена: '+MISSIONS.find(m=>m.id===id).name);
+  renderMissions();
+}
+function fail(text){
+  $('resTitle').textContent='❌ Авария';
+  $('resText').textContent=text;
+  $('result').style.display='block';
+}
+function retry(){
+  $('result').style.display='none';
+  if (rocket) launch(); else toVab();
 }
 
-// Класс корабля
-class Ship {
-  constructor(x,
+// ================= ВВОД =================
+const keys={};
+addEventListener('keydown', e=>{
+  keys[e.code]=true;
+  if (['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+  if (scene!=='flight') return;
+  if (e.code==='Space' && rocket && rocket.alive) stage();
+  if (e.code==='KeyC' && rocket && rocket.alive){
+    if (!hasPart('chute')) showMsg('Парашюта нет на борту');
+    else if (Math.hypot(rocket.x,rocket.y)-R_E>ATMO) showMsg('Парашют раскрывается только в атмосфере');
+    else { rocket.chute=true; showMsg('🪂 Парашют раскрыт'); }
+  }
+  if (e.code==='KeyV') deploySat();
+  if (e.code==='KeyP'){ paused=!paused; }
+  if (e.code==='KeyT'){ timeWarp = timeWarp===1?5:(timeWarp===5?20:1); renderWarp(); }
+});
+addEventListener('keyup', e=>keys[e.code]=false);
+canvas.addEventListener('contextmenu', e=>e.preventDefault());
+canvas.addEventListener('wheel', e=>{
+  cam.wheelMult *= e.deltaY>0?0.9:1.1;
+  cam.wheelMult = Math.max(0.2, Math.min(5, cam.wheelMult));
+}, {passive:true});
+function renderWarp(){
+  $('warpRow').innerHTML = [1,5,20].map(w=>`<span class="ctl ${w===timeWarp?'on':''}">×${w}</span>`).join('') +
+    ' <span style="color:#889">T — переключить</span>';
+}
 
-  </script>
+// ================= РЕНДЕР =================
+function toScreen(wx,wy){ return [(wx-cam.x)*cam.zoom+canvas.width/2, (wy-cam.y)*cam.zoom+canvas.height/2]; }
+function drawStars(){
+  ctx.fillStyle='#fff';
+  for (const s of stars){
+    const sx=(s[0]-cam.x*0.05)%3000+1500, sy=(s[1]-cam.y*0.05)%3000+1500;
+    if (sx>0&&sx<canvas.width&&sy>0&&sy<canvas.height){ ctx.globalAlpha=0.3+s[2]*0.7; ctx.fillRect(sx,sy,1.5,1.5); }
+  }
+  ctx.globalAlpha=1;
+}
+function drawEarth(){
+  const [sx,sy]=toScreen(0,0), sr=R_E*cam.zoom;
+  const g=ctx.createRadialGradient(sx,sy,sr*0.2,sx,sy,sr);
+  g.addColorStop(0,'#2e6bd6'); g.addColorStop(0.7,'#1a4aa8'); g.addColorStop(1,'#0c2a66');
+  ctx.fillStyle=g; ctx.beginPath(); ctx.arc(sx,sy,sr,0,Math.PI*2); ctx.fill();
+  // материки — просто пятна
+  ctx.fillStyle='rgba(60,160,90,0.8)';
+  for (const [a,rr,cs] of [[0.5,0.55,0.3],[2.1,0.7,0.25],[4.2,0.4,0.35],[3.0,0.85,0.2]]){
+    ctx.beginPath();
+    ctx.arc(sx+Math.cos(a)*sr*rr, sy+Math.sin(a)*sr*rr, sr*cs, 0, Math.PI*2); ctx.fill();
+  }
+  // атмосфера
+  ctx.strokeStyle='rgba(120,180,255,0.35)'; ctx.lineWidth=8*cam.zoom;
+  ctx.beginPath(); ctx.arc(sx,sy,sr+ATMO*cam.zoom,0,Math.PI*2); ctx.stroke();
+  // граница космоса
+  ctx.strokeStyle='rgba(255,255,255,0.12)'; ctx.setLineDash([6,8]); ctx.lineWidth=1;
+  ctx.beginPath(); ctx.arc(sx,sy,(R_E+ATMO)*cam.zoom,0,Math.PI*2); ctx.stroke(); ctx.setLineDash([]);
+}
+function drawMoon(){
+  const [sx,sy]=toScreen(moon.x,moon.y), sr=R_M*cam.zoom;
+  ctx.strokeStyle='rgba(180,180,200,0.1)';
+  ctx.beginPath(); ctx.arc(toScreen(0,0)[0],toScreen(0,0)[1],MOON_ORBIT*cam.zoom,0,Math.PI*2); ctx.stroke();
+  const g=ctx.createRadialGradient(sx-sr*0.3,sy-sr*0.3,sr*0.1,sx,sy,sr);
+  g.addColorStop(0,'#d8d8dc'); g.addColorStop(1,'#6a6a72');
+  ctx.fillStyle=g; ctx.beginPath(); ctx.arc(sx,sy,sr,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='rgba(80,80,90,0.5)';
+  for (const [a,d,cs] of [[0.7,0.4,0.2],[2.4,0.6,0.15],[4.5,0.3,0.25]]){
+    ctx.beginPath(); ctx.arc(sx+Math.cos(a)*sr*d, sy+Math.sin(a)*sr*d, sr*cs, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.fillStyle='#aaa'; ctx.font='11px Segoe UI'; ctx.textAlign='center';
+  ctx.fillText('Луна', sx, sy-sr-8);
+  if (rocket && !rocket.landed && Math.hypot(rocket.x-moon.x,rocket.y-moon.y)<MOON_SOI*1.5){
+    ctx.strokeStyle='rgba(255,255,255,0.08)'; ctx.setLineDash([4,6]);
+    ctx.beginPath(); ctx.arc(sx,sy,MOON_SOI*cam.zoom,0,Math.PI*2); ctx.stroke(); ctx.setLineDash([]);
+  }
+}
+function drawRocket(){
+  const r=rocket; if (!r.alive) return;
+  // след
+  if (r.trail.length>1){
+    ctx.strokeStyle='rgba(140,200,255,0.3)'; ctx.lineWidth=1; ctx.beginPath();
+    r.trail.forEach((p,i)=>{ const [tx,ty]=toScreen(p[0],p[1]); i?ctx.lineTo(tx,ty):ctx.moveTo(tx,ty); });
+    ctx.stroke();
+  }
+  const [sx,sy]=toScreen(r.x,r.y);
+  const Z=cam.zoom, u=6*Z; // масштаб детали
+  ctx.save(); ctx.translate(sx,sy); ctx.rotate(r.angle);
+  // парашют
+  if (r.chute){
+    ctx.fillStyle='rgba(255,90,90,0.9)';
+    ctx.beginPath(); ctx.arc(0,-34*u,12*u,Math.PI,0); ctx.fill();
+    ctx.strokeStyle='#ccc'; ctx.beginPath(); ctx.moveTo(-8*u,-34*u); ctx.lineTo(0,-10*u); ctx.lineTo(8*u,-34*u); ctx.stroke();
+  }
+  // пламя
+  if (r.throttle>0.05 && r.fuelLeft()>0 && !r.landed){
+    ctx.fillStyle='rgba(255,150,50,0.9)';
+    const fl=(10+Math.random()*10)*Z*r.throttle;
+    ctx.beginPath(); ctx.moveTo(-3*u,4*u); ctx.lineTo(3*u,4*u); ctx.lineTo(0,4*u+fl); ctx.closePath(); ctx.fill();
+  }
+  // корпус по стеку
+  let yOff = 4*u;
+  for (const id of r.parts){
+    const p=ALL[id];
+    if (p.thrust){
+      ctx.fillStyle='#7a3020'; ctx.fillRect(-3*u,yOff,6*u,4*u);
+      ctx.fillStyle='#ffb'; ctx.fillRect(-2*u,yOff,4*u,1*u);
+    } else if (p.fuel){
+      ctx.fillStyle='#d8d8e4'; ctx.fillRect(-4*u,yOff-9*u,8*u,9*u);
+      ctx.fillStyle='#334'; ctx.fillRect(-4*u,yOff-9*u,8*u,1.5*u);
+    } else if (p.id==='pod_east'||p.id==='pod_orb'){
+      ctx.fillStyle='#eee'; ctx.beginPath();
+      ctx.moveTo(-4*u,yOff-8*u); ctx.lineTo(4*u,yOff-8*u); ctx.lineTo(0,yOff-14*u); ctx.closePath(); ctx.fill();
+      ctx.fillStyle='#3b82f6'; ctx.beginPath(); ctx.arc(0,yOff-9*u,1.5*u,0,Math.PI*2); ctx.fill();
+    } else if (p.id==='probe'){
+      ctx.fillStyle='#c8b060'; ctx.fillRect(-2.5*u,yOff-6*u,5*u,6*u);
+    } else if (p.id==='solar'){
+      ctx.fillStyle='#1e3a8a'; ctx.fillRect(-11*u,yOff-6*u,7*u,5*u); ctx.fillRect(4*u,yOff-6*u,7*u,5*u);
+      ctx.strokeStyle='#93c5fd'; ctx.strokeRect(-11*u,yOff-6*u,7*u,5*u); ctx.strokeRect(4*u,yOff-6*u,7*u,5*u);
+    } else if (p.id==='fins'){
+      ctx.fillStyle='#94a3b8';
+      ctx.beginPath(); ctx.moveTo(-4*u,yOff); ctx.lineTo(-8*u,yOff+4*u); ctx.lineTo(-4*u,yOff+4*u); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(4*u,yOff); ctx.lineTo(8*u,yOff+4*u); ctx.lineTo(4*u,yOff+4*u); ctx.closePath(); ctx.fill();
+    } else if (p.id==='chute'){ ctx.fillStyle='#992'; ctx.fillRect(-2*u,yOff-4*u,4*u,4*u);
+    } else if (p.id==='shield'){ ctx.fillStyle='#5b3a1e'; ctx.fillRect(-4.5*u,yOff,9*u,3*u);
+    } else if (p.id==='fairing'){ ctx.fillStyle='rgba(220,220,235,0.85)'; ctx.beginPath();
+      ctx.moveTo(-4*u,yOff); ctx.lineTo(4*u,yOff); ctx.lineTo(0,yOff-8*u); ctx.closePath(); ctx.fill();
+    } else if (p.id==='adapter'){ ctx.fillStyle='#556'; ctx.fillRect(-3*u,yOff-2*u,6*u,2*u);
+    } else if (p.id==='wings'){ ctx.fillStyle='#8899aa'; ctx.fillRect(-9*u,yOff-4*u,4*u,3*u); ctx.fillRect(5*u,yOff-4*u,4*u,3*u);
+    }
+    yOff -= (p.thrust?4:p.fuel?9:8)*u;
+  }
+  // плазма при входе
+  if (r.plasma>0.3){
+    ctx.fillStyle=`rgba(255,100,60,${r.plasma*0.5})`;
+    ctx.beginPath(); ctx.arc(0, yOff*0.5, 14*u, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawSat(){
+  if (!sat) return;
+  sat.trail.push([sat.x,sat.y]); if (sat.trail.length>600) sat.trail.shift();
+  if (sat.trail.length>1){
+    ctx.strokeStyle='rgba(250,204,21,0.4)'; ctx.lineWidth=1; ctx.beginPath();
+    sat.trail.forEach((p,i)=>{ const [tx,ty]=toScreen(p[0],p[1]); i?ctx.lineTo(tx,ty):ctx.moveTo(tx,ty); });
+    ctx.stroke();
+  }
+  const [sx,sy]=toScreen(sat.x,sat.y), Z=cam.zoom;
+  ctx.save(); ctx.translate(sx,sy);
+  ctx.fillStyle='#c8b060'; ctx.fillRect(-3*Z,-3*Z,6*Z,6*Z);
+  ctx.strokeStyle='#93c5fd';
+  ctx.strokeRect(-10*Z,-2*Z,6*Z,4*Z); ctx.strokeRect(4*Z,-2*Z,6*Z,4*Z);
+  ctx.restore();
+  ctx.fillStyle='#fde047'; ctx.font='11px Segoe UI'; ctx.textAlign='center';
+  ctx.fillText('Спутник', sx, sy-12*Z);
+}
+function drawParticles(){
+  for (const p of particles){
+    const [sx,sy]=toScreen(p.x,p.y);
+    ctx.fillStyle=`rgba(${p.col},${Math.max(0,p.life)})`;
+    ctx.fillRect(sx-1.5,sy-1.5,3,3);
+  }
+}
+
+// ================= HUD =================
+let msgTimer=0;
+function showMsg(t){ const el=$('msg'); el.textContent=t; el.style.display='block'; msgTimer=2.5; }
+function fuelPct(){ let f=0; for (const t of rocket.tanks) f+=t.fuel; return f/rocket.totalFuel*100; }
+function dvLeft(){
+  const m=rocketMass(), ve = calcStatsFlight();
+  return ve>0 ? ve*Math.log(m/Math.max(1,rocket.dryMass)) : 0;
+}
+function calcStatsFlight(){
+  let F=0,fl=0; for (const id of rocket.engines){F+=ALL[id].thrust; fl+=ALL[id].flow;}
+  return fl>0?F/fl:0;
+}
+function updateHUD(){
+  if (!rocket) return;
+  const alt=Math.hypot(rocket.x,rocket.y)-R_E;
+  $('fuelVal').textContent = Math.round(fuelPct())+'%';
+  $('thrVal').textContent = Math.round(rocket.throttle*100)+'%';
+  $('altVal').textContent = alt.toFixed(0);
+  $('spdVal').textContent = Math.hypot(rocket.vx,rocket.vy).toFixed(1);
+  $('dvVal').textContent = dvLeft().toFixed(0);
+  renderMissions();
+}
+let curMi=null;
+function renderMissions(force){
+  if (!force && curMi) return;
+  curMi=true;
+  const r=rocket;
+  const live=r && r.alive;
+  $('mlist').innerHTML = MISSIONS.map(m=>{
+    let done=completed.has(m.id);
+    let cls = done?'done': (live? (m.id==='space'?'cur':(completed.size? (missionTarget()==m.id?'cur':'') :'')) :'');
+    return `<div class="mi ${cls}">${done?'✓':'○'} ${m.name} — <span style="color:#778">${m.desc}</span></div>`;
+  }).join('');
+}
+function missionTarget(){
+  const order=['space','sat','orbit','moonfly','moonorbit','moonland','return'];
+  for (const id of order) if (!completed.has(id)) return id;
+  return null;
+}
+
+// ================= ИГРОВОЙ ЦИКЛ =================
+let last=performance.now();
+function loop(now){
+  const frame=Math.min((now-last)/1000,0.05); last=now;
+  if (scene==='flight' && rocket){
+    if (!paused && rocket.alive){
+      // управление
+      if (keys['KeyW']||keys['ArrowUp']) rocket.throttle=Math.min(1,rocket.throttle+0.9*frame);
+      if (keys['KeyS']||keys['ArrowDown']) rocket.throttle=Math.max(0,rocket.throttle-0.9*frame);
+      if (!rocket.landed && rocket.alive){
+        const turn=(hasPart('fins')?3.6:1.8)*frame;
+        if (keys['KeyA']||keys['ArrowLeft']) rocket.angle-=turn;
+        if (keys['KeyD']||keys['ArrowRight']) rocket.angle+=turn;
+      }
+      // солнечные панели восстанавливают энергию
+      if (rocket.energy<1e9) rocket.energy=Math.min(60,rocket.energy+frame*(hasPart('solar')?10:0));
+      const steps=timeWarp;
+      for (let i=0;i<steps && rocket.alive && scene==='flight';i++) physStep(DT);
+      for (const p of particles){ p.x+=p.vx*DT; p.y+=p.vy*DT; p.life-=DT; }
+      particles=particles.filter(p=>p.life>0);
+      updateHUD();
+    }
+    // камера
+    const r=Math.hypot(rocket.x,rocket.y);
+    cam.zoom = Math.max(0.08, Math.min(0.9, 300/r))*cam.wheelMult;
+    cam.x=rocket.x; cam.y=rocket.y;
+    if (msgTimer>0){ msgTimer-=frame; if (msgTimer<=0) $('msg').style.display='none'; }
+  }
+  // отрисовка
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#04040c'; ctx.fillRect(0,0,canvas.width,canvas.height);
+  drawStars();
+  drawEarth();
+  drawMoon();
+  drawParticles();
+  drawSat();
+  drawRocket();
+  requestAnimationFrame(loop);
+}
+
+// старт
+buildCatalog(); renderVAB(); renderWarp();
+toVab();
+requestAnimationFrame(loop);
+</script>
 </body>
 </html>
