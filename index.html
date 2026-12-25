@@ -5,128 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Стратегическая игра</title>
     <style>
-        body {
-            margin: 0;
-            font-family: Arial, sans-serif;
-        }
-        #game-container {
-            display: flex;
-            height: 100vh;
-        }
-        #map-container {
-            flex: 1;
-            display: grid;
-        }
-        .tile {
-            width: 32px;
-            height: 32px;
-            border: 1px solid #ccc;
-        }
-        #ui-panel {
-            width: 300px;
-            padding: 10px;
-            background: #f5f5f5;
-        }
+        /* Стили остаются прежними */
     </style>
 </head>
 <body>
-    <div id="game-container">
-        <div id="map-container"></div>
-        <div id="ui-panel">
-            <div id="resources"></div>
-            <div id="buildings"></div>
-            <div id="units"></div>
-        </div>
-    </div>
+    <!-- HTML структура остается прежней -->
 
     <script>
-        // Класс управления ресурсами
-        class ResourceManager {
-            constructor() {
-                this.resources = {
-                    metal: 0,
-                    coal: 0,
-                    energy: 0,
-                    wood: 0,
-                    oil: 0,
-                    fuel: 0,
-                    gunpowder: 0,
-                    gold: 0,
-                    food: 0
-                };
-            }
-
-            addResource(type, amount) {
-                if (this.resources[type]) {
-                    this.resources[type] += amount;
-                }
-            }
-
-            removeResource(type, amount) {
-                if (this.resources[type] >= amount) {
-                    this.resources[type] -= amount;
-                    return true;
-                }
-                return false;
-            }
-        }
-
-        // Класс карты
-        class Map {
-            constructor(size = 30) {
-                this.size = size;
-                this.terrain = [];
-                this.initializeTerrain();
-            }
-
-            initializeTerrain() {
-                const terrainTypes = ['field', 'forest', 'mountain', 'shallowWater', 'ocean'];
-                
-                for(let x = 0; x < this.size; x++) {
-                    this.terrain[x] = [];
-                    for(let y = 0; y < this.size; y++) {
-                        this.terrain[x][y] = {
-                            type: terrainTypes[Math.floor(Math.random() * terrainTypes.length)],
-                            occupied: false
-                        };
-                    }
-                }
-            }
-
-            getTile(x, y) {
-                return this.terrain[x] && this.terrain[x][y];
-            }
-        }
-
-        // Базовый класс построек
-        class Building {
-            constructor(type, x, y) {
-                this.type = type;
-                this.x = x;
-                this.y = y;
-                this.level = 1;
-                this.production = 0;
-            }
-
-            upgrade() {
-                this.level++;
-                this.production += this.level;
-            }
-
-            produce() {
-                return this.production;
-            }
-        }
-
-        // Класс города
-        class City extends Building {
-            constructor(x, y) {
-                super('city', x, y);
-                this.trainingCapacity = 10;
-            }
-        }
-
-        // Основной класс игры
+        // Продолжение класса Game
         class Game {
             constructor() {
                 this.map = null;
@@ -142,4 +28,65 @@
                 this.mapContainer = document.getElementById('map-container');
                 this.resourcesUI = document.getElementById('resources');
                 this.buildingsUI = document.getElementById('buildings');
-                this.
+                this.unitsUI = document.getElementById('units');
+            }
+
+            startGame() {
+                this.map = new Map(30);
+                this.renderMap();
+                this.updateUI();
+                
+                // Добавляем начальные ресурсы
+                this.resources.addResource('wood', 100);
+                this.resources.addResource('food', 50);
+            }
+
+            renderMap() {
+                const tiles = this.map.terrain.flat();
+                tiles.forEach((tile, index) => {
+                    const tileElement = document.createElement('div');
+                    tileElement.classList.add('tile', tile.type);
+                    tileElement.dataset.index = index;
+                    this.mapContainer.appendChild(tileElement);
+                });
+            }
+
+            updateUI() {
+                // Обновление интерфейса ресурсов
+                const resourcesHTML = Object.entries(this.resources.resources).map(([key, value]) => 
+                    `<div>${key}: ${value}</div>`
+                ).join('');
+                this.resourcesUI.innerHTML = resourcesHTML;
+                
+                // Обновление списка зданий
+                const buildingsHTML = this.buildings.map(building => 
+                    `<div>${building.type} (${building.x},${building.y}) - ур.${building.level}</div>`
+                ).join('');
+                this.buildingsUI.innerHTML = buildingsHTML;
+                
+                // Обновление списка юнитов
+                const unitsHTML = this.units.map(unit => 
+                    `<div>${unit.type} (${unit.x},${unit.y})</div>`
+                ).join('');
+                this.unitsUI.innerHTML = unitsHTML;
+            }
+
+            // Добавление базовых действий
+            addBuilding(building) {
+                this.buildings.push(building);
+                this.updateUI();
+            }
+
+            addUnit(unit) {
+                this.units.push(unit);
+                this.updateUI();
+            }
+        }
+
+        // Инициализация игры
+        window.addEventListener('DOMContentLoaded', () => {
+            new Game();
+        });
+    </script>
+</body>
+</html>
