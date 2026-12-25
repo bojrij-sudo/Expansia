@@ -4,7 +4,30 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Стратегическая игра</title>
-    <link rel="stylesheet" href="styles.css">
+    <style>
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+        }
+        #game-container {
+            display: flex;
+            height: 100vh;
+        }
+        #map-container {
+            flex: 1;
+            display: grid;
+        }
+        .tile {
+            width: 32px;
+            height: 32px;
+            border: 1px solid #ccc;
+        }
+        #ui-panel {
+            width: 300px;
+            padding: 10px;
+            background: #f5f5f5;
+        }
+    </style>
 </head>
 <body>
     <div id="game-container">
@@ -15,11 +38,108 @@
             <div id="units"></div>
         </div>
     </div>
-    
-    <script src="game.js"></script>
-    <script src="map.js"></script>
-    <script src="resources.js"></script>
-    <script src="buildings.js"></script>
-    <script src="units.js"></script>
-</body>
-</html>
+
+    <script>
+        // Класс управления ресурсами
+        class ResourceManager {
+            constructor() {
+                this.resources = {
+                    metal: 0,
+                    coal: 0,
+                    energy: 0,
+                    wood: 0,
+                    oil: 0,
+                    fuel: 0,
+                    gunpowder: 0,
+                    gold: 0,
+                    food: 0
+                };
+            }
+
+            addResource(type, amount) {
+                if (this.resources[type]) {
+                    this.resources[type] += amount;
+                }
+            }
+
+            removeResource(type, amount) {
+                if (this.resources[type] >= amount) {
+                    this.resources[type] -= amount;
+                    return true;
+                }
+                return false;
+            }
+        }
+
+        // Класс карты
+        class Map {
+            constructor(size = 30) {
+                this.size = size;
+                this.terrain = [];
+                this.initializeTerrain();
+            }
+
+            initializeTerrain() {
+                const terrainTypes = ['field', 'forest', 'mountain', 'shallowWater', 'ocean'];
+                
+                for(let x = 0; x < this.size; x++) {
+                    this.terrain[x] = [];
+                    for(let y = 0; y < this.size; y++) {
+                        this.terrain[x][y] = {
+                            type: terrainTypes[Math.floor(Math.random() * terrainTypes.length)],
+                            occupied: false
+                        };
+                    }
+                }
+            }
+
+            getTile(x, y) {
+                return this.terrain[x] && this.terrain[x][y];
+            }
+        }
+
+        // Базовый класс построек
+        class Building {
+            constructor(type, x, y) {
+                this.type = type;
+                this.x = x;
+                this.y = y;
+                this.level = 1;
+                this.production = 0;
+            }
+
+            upgrade() {
+                this.level++;
+                this.production += this.level;
+            }
+
+            produce() {
+                return this.production;
+            }
+        }
+
+        // Класс города
+        class City extends Building {
+            constructor(x, y) {
+                super('city', x, y);
+                this.trainingCapacity = 10;
+            }
+        }
+
+        // Основной класс игры
+        class Game {
+            constructor() {
+                this.map = null;
+                this.resources = new ResourceManager();
+                this.buildings = [];
+                this.units = [];
+                
+                this.initUI();
+                this.startGame();
+            }
+
+            initUI() {
+                this.mapContainer = document.getElementById('map-container');
+                this.resourcesUI = document.getElementById('resources');
+                this.buildingsUI = document.getElementById('buildings');
+                this.
